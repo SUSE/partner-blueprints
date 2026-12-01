@@ -54,7 +54,7 @@ spec:
 
     HOW IT INSTALLS: the operator is a once-per-cluster piece. Blueprint components have no
     install order, so the operator component is set to skip itself when an operator from
-    another release already exists (skipIfInstalled), so a second AlchemiStudio instance on
+    another release already exists (global.skipIfInstalled), so a second AlchemiStudio instance on
     the same cluster just reuses it. The platform chart then creates one Platform resource
     and the operator deploys the app tier, creates the databases, runs the schema
     migrations (with a backup dump first) and schedules the backup and home-disk jobs.
@@ -104,7 +104,8 @@ spec:
       values:
         # Install nothing when an operator from another release already exists on the
         # cluster (a second blueprint instance reuses it).
-        skipIfInstalled: true
+        global:
+          skipIfInstalled: true
         activation:
           request:
             # REQUIRED in the install wizard: your email for the activation request.

@@ -102,7 +102,7 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
    ```
 
    If the cluster already has an operator from another release, the operator component
-   installs nothing (`skipIfInstalled: true`) and the platform reuses the existing one.
+   installs nothing (`global.skipIfInstalled: true`) and the platform reuses the existing one.
 
 6. **Watch the platform come up.** The first install takes several minutes: images and model
    weights download, then the operator creates the databases, backs them up and migrates them.
