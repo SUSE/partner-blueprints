@@ -1,0 +1,212 @@
+# SUSE AI Factory blueprint: Quali Torque AI on SUSE AI Factory (Ollama, GPU).
+#
+# Runs a private model endpoint (Ollama from the SUSE Application Collection)
+# next to a Quali Torque agent, so Torque's AI assistant answers from a model
+# that lives on this cluster. Torque's "in-network AI model" feature reaches
+# the model through the agent: prompts and completions never leave the cluster
+# for a third-party model provider.
+#
+# Two components:
+#   ollama        -> the AIWorkload's target namespace (the wizard proposes
+#                    quali-torque-ai-<random>). Serves a chat model and an
+#                    embedding model on the OpenAI-compatible API at
+#                    http://ollama.<namespace>.svc.cluster.local:11434/v1
+#   torque-agent  -> its Helm release lives in the same target namespace, but
+#                    the chart creates its own namespaces (agent, runners,
+#                    curate runners, named in Torque's values file) and
+#                    cluster-scoped RBAC. Nothing pins a namespace, so the file
+#                    works for any Torque brand: portal.qtorque.io defaults to
+#                    torque-agents, Stack Automation to stackautomation-agents.
+#
+# The agent chart has no defaults: Torque generates a values.yaml per agent
+# (Agents > Add Agent > Kubernetes > Helm). In the install wizard, replace the
+# whole torque-agent values block with that file, then apply the two
+# corrections described above the block. Nothing here needs editing for the
+# ollama component.
+#
+# One Torque agent per cluster. Fleet installs with takeOwnership, so a second
+# agent whose namespaces collide with an existing one takes them over, and
+# uninstalling it deletes them (verified on a lab cluster). On a cluster that
+# already runs a Torque agent, clear the torque-agent-chart component's
+# Include box and point the model connection at the existing agent instead.
+#
+# The torque-agent-chart comes from Quali's Docker Hub organization. Add it
+# once per cluster as the AI Factory repository "quali" (type OCI, URL
+# oci://registry-1.docker.io/quali/torque-agent-chart): see PREREQUISITES.
+#
+# spec.icon is the Quali "Q" mark, rendered to a 64x64 PNG.
+apiVersion: ai-factory.suse.com/v1alpha1
+kind: Blueprint
+metadata:
+  name: quali-torque-ai-1-0-0
+  labels:
+    ai-factory.suse.com/blueprint-name: quali-torque-ai
+    ai-factory.suse.com/blueprint-version: 1.0.0
+    ai-factory.suse.com/category: platform
+spec:
+  source: Partner
+  # yamllint disable-line rule:line-length
+  icon: data:image/png;base64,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
+  displayName: Quali Torque AI on SUSE AI Factory (Ollama, GPU)
+  version: 1.0.0
+  description: |
+    Serves a private model endpoint on this cluster and connects it to Quali
+    Torque, so Torque's AI assistant runs on your own model instead of a
+    public one. Ollama (SUSE Application Collection) serves a chat model and
+    an embedding model on one NVIDIA GPU. A Quali Torque agent gives
+    Torque's cloud a path to that endpoint: Torque's "in-network AI model"
+    feature sends prompts through the agent, and the model and its replies
+    stay on the cluster.
+
+    PREREQUISITES
+    1) A Quali Torque account with permission to add agents and to manage
+       AI model connections.
+    2) Add Quali's chart repository once per cluster. In the AI Factory UI:
+       Settings > Repositories > Add Repository, name quali, type OCI, URL
+       oci://registry-1.docker.io/quali/torque-agent-chart, then Apply.
+       Or:
+         kubectl -n aif-operator patch settings.ai-factory.suse.com settings \
+           --type=json -p '[{"op":"add","path":"/spec/customRepos/-",
+           "value":{"name":"quali","type":"oci",
+           "url":"oci://registry-1.docker.io/quali/torque-agent-chart"}}]'
+    3) In Torque, add a Kubernetes agent (Agents > Add Agent > Kubernetes,
+       deployment method Helm) and download the values.yaml it generates.
+    4) One free NVIDIA GPU with about 6 GB of memory, with the NVIDIA GPU
+       operator installed as SUSE AI Factory's deployment guide describes.
+    5) A default StorageClass (the model store is a 30Gi PVC), and outbound
+       access from the cluster to your Torque URL, to Docker Hub (agent
+       image) and to registry.ollama.ai (models are pulled at first start).
+
+    INSTALL
+    In this wizard, open the torque-agent component's YAML and replace its
+    whole values block with the values.yaml from step 3. Then, in that
+    block, set deployment.resources.limits to at least cpu 500m and memory
+    512Mi (the generated 100m CPU limit makes the agent crash at start),
+    and make sure deployment.image.tag is 2.0.39404467957 or newer. Leave
+    the ollama component as is, or change the models under ollama.models.
+    The values hold the agent's cluster token, and AI Factory keeps them in
+    plain text in the workload; treat the AIWorkload as a secret.
+
+    If this cluster already runs a Torque agent, clear the
+    torque-agent-chart component's Include box and use that agent below.
+    Install the agent component at most once per cluster.
+
+    NEXT STEPS
+    When the agent shows Active in Torque, register the model with
+    Torque (Settings > AI model connections, or the API): upstream URL
+    http://ollama.<workload-namespace>.svc.cluster.local:11434/v1, agent =
+    your agent, chat model qwen2.5:7b, embedding model
+    nomic-embed-text. The Torque AI assistant then answers from this
+    cluster. Full steps, API examples and cleanup:
+    https://github.com/SUSE/partner-blueprints/blob/main/partners/quali/README.md
+    Support for this blueprint is provided by Quali (https://www.quali.com).
+  components:
+    # --- Model endpoint: Ollama on GPU, from the SUSE Application Collection ---
+    - chartName: ollama
+      chartRepo: application-collection
+      chartVersion: 1.95.0
+      values:
+        # Pin the Service name so the endpoint is predictable:
+        # http://ollama.<namespace>.svc.cluster.local:11434
+        fullnameOverride: ollama
+        image:
+          registry: dp.apps.rancher.io
+          repository: containers/ollama
+          tag: 0.40.14-nvidia-2.8
+          pullPolicy: IfNotPresent
+        ollama:
+          port: 11434
+          # One NVIDIA GPU, as in SUSE's documented Ollama GPU example. The pod
+          # requests nvidia.com/gpu: 1 and tolerates the nvidia.com/gpu taint;
+          # with no free GPU it stays Pending.
+          gpu:
+            enabled: true
+            type: nvidia
+            number: 1
+            nvidiaResource: nvidia.com/gpu
+          models:
+            # Both are pulled at first start. qwen2.5:7b (about 4.7 GB, tool
+            # calling) answers the Torque AI chat; nomic-embed-text serves
+            # Torque's embedding requests.
+            pull:
+              - qwen2.5:7b
+              - nomic-embed-text
+            run:
+              - qwen2.5:7b
+        extraEnv:
+          # Keep the chat and embedding models loaded side by side.
+          - name: OLLAMA_MAX_LOADED_MODELS
+            value: "2"
+          - name: OLLAMA_KEEP_ALIVE
+            value: "24h"
+        persistentVolume:
+          enabled: true
+          accessModes:
+            - ReadWriteOnce
+          size: 30Gi
+        service:
+          type: ClusterIP
+          port: 11434
+        resources:
+          requests:
+            cpu: "1"
+            memory: 3Gi
+
+    # --- Quali Torque agent: connects this cluster to Torque -------------------
+    # No targetNamespace: the release stays with the workload, and the chart
+    # creates the namespaces named in its values. Skip this component (clear
+    # Include) on a cluster that already runs a Torque agent.
+    - chartName: torque-agent-chart
+      chartRepo: quali
+      chartVersion: 1.0.1794390893
+      values:
+        # REPLACE THIS WHOLE BLOCK with the values.yaml Torque generated for
+        # your agent (Agents > Add Agent > Kubernetes > Helm): every name in
+        # it is derived from the agent's cluster id. Then correct two things:
+        #   deployment.resources.limits: at least cpu 500m, memory 512Mi, as
+        #     below. Torque generates 100m / 200Mi, and the agent then dies at
+        #     start with "server did not complete the HTTP/2 handshake".
+        #   deployment.image.tag: 2.0.39404467957 (2026-10-20) or newer, for
+        #     in-network model calls. Older agents connect but cannot relay.
+        torque:
+          clusterId: ""
+          clusterToken: ""
+          logsToken: ""
+          serverUrl: https://jarvis.qtorque.io/hub/agent
+        roles:
+          supportDiscovery: true
+          clusterRoleInfraName: torque-cr-r-000000
+          clusterRoleDeploymentName: torque-nr-r-000000
+          clusterRoleProxyName: torque-kc-cr-r-000000
+        rolesBindings:
+          clusterRoleInfraBindingName: torque-cr-b-000000
+          clusterRoleDeploymentBindingName: torque-nr-b-000000
+          clusterRoleRunnerBindingName: torque-runner-b-000000
+          clusterRoleProxyBindingName: torque-kc-cr-b-000000
+          runnerNamespaceResourcesBindingName: torque-nr-b-000000
+          curateNamespaceResourcesBindingName: torque-nrc-b-000000
+        serviceAccounts:
+          agentServiceAccountName: torque-agent
+          runnerServiceAccountName: torque-deployer
+          curateRunnerServiceAccountName: torque-curate-deployer
+          createClusterAdminRunnerSa: false
+        secrets:
+          agentSecretName: torque-agent-s-000000
+        namespaces:
+          agentNamespace: torque-agents
+          runnerNamespace: torque-runners
+          curateRunnerNamespace: torque-curate-runners
+        deployment:
+          deploymentName: torque-agent
+          image:
+            repository: quali/kubernetes-agent
+            tag: 2.0.44759463909
+            pullPolicy: IfNotPresent
+          replicas: 1
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 200Mi
