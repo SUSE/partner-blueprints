@@ -1,38 +1,51 @@
 # SUSE AI Factory blueprint: Quali Torque AI on SUSE AI Factory (Ollama, GPU).
 #
-# Runs a private model endpoint (Ollama from the SUSE Application Collection)
-# next to a Quali Torque agent, so Torque's AI assistant answers from a model
-# that lives on this cluster. Torque's "in-network AI model" feature reaches
-# the model through the agent: prompts and completions never leave the cluster
-# for a third-party model provider.
+# Lets Torque Copilot, Quali Torque's AI assistant, run on your own AI model
+# instead of Torque's built-in models. The blueprint runs a private model
+# endpoint (Ollama from the SUSE Application Collection) next to a Torque
+# Agent. Torque reaches the model through the Torque Agent, using an AI model
+# connection (Torque's "in-network AI model" feature). Prompts and completions
+# travel only between Torque and this cluster and never reach a third-party
+# model provider.
+#
+# The Torque Agent is not an AI agent. It is Torque's standard way to execute
+# automation on the customer's premises: it runs in the cluster, connects
+# outbound to the Torque account, and carries out the work Torque orchestrates
+# there. In this blueprint it also relays Torque Copilot's model calls to the
+# in-cluster model endpoint.
 #
 # Two components:
-#   ollama        -> the AIWorkload's target namespace (the wizard proposes
-#                    quali-torque-ai-<random>). Serves a chat model and an
-#                    embedding model on the OpenAI-compatible API at
-#                    http://ollama.<namespace>.svc.cluster.local:11434/v1
-#   torque-agent  -> its Helm release lives in the same target namespace, but
-#                    the chart creates its own namespaces (agent, runners,
-#                    curate runners, named in Torque's values file) and
-#                    cluster-scoped RBAC. Nothing pins a namespace, so the file
-#                    works for any Torque brand: portal.qtorque.io defaults to
-#                    torque-agents, Stack Automation to stackautomation-agents.
+#   ollama             -> the AIWorkload's target namespace (the wizard
+#                         proposes quali-torque-ai-<random>). Serves a chat
+#                         model and an embedding model on the OpenAI-compatible
+#                         API at
+#                         http://ollama.<namespace>.svc.cluster.local:11434/v1
+#   torque-agent-chart -> the Torque Agent. Its Helm release lives in the same
+#                         target namespace, but the chart creates its own
+#                         namespaces (Torque Agent, runners, curate runners,
+#                         named in Torque's values file) and cluster-scoped
+#                         RBAC. Nothing pins a namespace, so the file works for
+#                         any Torque brand: portal.qtorque.io defaults to
+#                         torque-agents, Stack Automation to
+#                         stackautomation-agents.
 #
-# The agent chart has no defaults: Torque generates a values.yaml per agent
-# (Agents > Add Agent > Kubernetes > Helm). In the install wizard, replace the
-# whole torque-agent values block with that file, then apply the two
-# corrections described above the block. Nothing here needs editing for the
-# ollama component.
+# The Torque Agent chart has no defaults: Torque generates a values.yaml per
+# Torque Agent (Agents > Add Agent > Kubernetes > Helm). In the install wizard,
+# replace the whole torque-agent-chart values block with that file, then apply
+# the two corrections described in the comment above that block. Nothing here
+# needs editing for the ollama component.
 #
-# One Torque agent per cluster. Fleet installs with takeOwnership, so a second
-# agent whose namespaces collide with an existing one takes them over, and
-# uninstalling it deletes them (verified on a lab cluster). On a cluster that
-# already runs a Torque agent, clear the torque-agent-chart component's
-# Include box and point the model connection at the existing agent instead.
+# One Torque Agent per cluster. Fleet installs with takeOwnership, so a second
+# Torque Agent whose namespaces collide with an existing one takes them over,
+# and uninstalling it deletes them (verified on a lab cluster). On a cluster
+# that already runs a Torque Agent, clear the torque-agent-chart component's
+# Include box and point the AI model connection at the existing Torque Agent
+# instead.
 #
 # The torque-agent-chart comes from Quali's Docker Hub organization. Add it
 # once per cluster as the AI Factory repository "quali" (type OCI, URL
-# oci://registry-1.docker.io/quali/torque-agent-chart): see PREREQUISITES.
+# oci://registry-1.docker.io/quali/torque-agent-chart): see PREREQUISITES in
+# spec.description.
 #
 # spec.icon is the Quali "Q" mark, rendered to a 64x64 PNG.
 apiVersion: ai-factory.suse.com/v1alpha1
@@ -50,17 +63,22 @@ spec:
   displayName: Quali Torque AI on SUSE AI Factory (Ollama, GPU)
   version: 1.0.0
   description: |
-    Serves a private model endpoint on this cluster and connects it to Quali
-    Torque, so Torque's AI assistant runs on your own model instead of a
-    public one. Ollama (SUSE Application Collection) serves a chat model and
-    an embedding model on one NVIDIA GPU. A Quali Torque agent gives
-    Torque's cloud a path to that endpoint: Torque's "in-network AI model"
-    feature sends prompts through the agent, and the model and its replies
-    stay on the cluster.
+    Lets Torque Copilot, Quali Torque's AI assistant, run on your own AI
+    model instead of Torque's built-in models. Ollama (SUSE Application
+    Collection) serves a chat model and an embedding model on one NVIDIA
+    GPU on this cluster. A Torque Agent connects the cluster to your Torque
+    account, and Torque sends Torque Copilot's requests through it to the
+    model. Prompts and completions travel only between Torque and this
+    cluster and never reach a third-party model provider.
+
+    The Torque Agent is not an AI agent. It is Torque's standard way to run
+    automation on your premises; in this blueprint it also relays Torque
+    Copilot's model calls to the model endpoint on this cluster.
 
     PREREQUISITES
-    1) A Quali Torque account with permission to add agents and to manage
-       AI model connections.
+    1) A Quali Torque account with permission to add Torque Agents and to
+       manage AI model connections, on a Torque release with in-network AI
+       model support (November 2026 or later).
     2) Add Quali's chart repository once per cluster. In the AI Factory UI:
        Settings > Repositories > Add Repository, name quali, type OCI, URL
        oci://registry-1.docker.io/quali/torque-agent-chart, then Apply.
@@ -69,35 +87,44 @@ spec:
            --type=json -p '[{"op":"add","path":"/spec/customRepos/-",
            "value":{"name":"quali","type":"oci",
            "url":"oci://registry-1.docker.io/quali/torque-agent-chart"}}]'
-    3) In Torque, add a Kubernetes agent (Agents > Add Agent > Kubernetes,
-       deployment method Helm) and download the values.yaml it generates.
+    3) In Torque, add a Kubernetes Torque Agent (Agents > Add Agent >
+       Kubernetes, deployment method Helm) and download the values.yaml it
+       generates. Skip this if the cluster already runs a Torque Agent.
     4) One free NVIDIA GPU with about 6 GB of memory, with the NVIDIA GPU
        operator installed as SUSE AI Factory's deployment guide describes.
     5) A default StorageClass (the model store is a 30Gi PVC), and outbound
-       access from the cluster to your Torque URL, to Docker Hub (agent
-       image) and to registry.ollama.ai (models are pulled at first start).
+       access from the cluster to your Torque URL, to Docker Hub (Torque
+       Agent image) and to registry.ollama.ai (models are pulled at first
+       start).
 
     INSTALL
-    In this wizard, open the torque-agent component's YAML and replace its
-    whole values block with the values.yaml from step 3. Then, in that
-    block, set deployment.resources.limits to at least cpu 500m and memory
-    512Mi (the generated 100m CPU limit makes the agent crash at start),
-    and make sure deployment.image.tag is 2.0.39404467957 or newer. Leave
-    the ollama component as is, or change the models under ollama.models.
-    The values hold the agent's cluster token, and AI Factory keeps them in
-    plain text in the workload; treat the AIWorkload as a secret.
+    In this wizard, open the torque-agent-chart component's YAML and
+    replace its whole values block with the values.yaml from step 3. Then
+    correct two values in that block:
+    - deployment.resources.limits: at least cpu 500m and memory 512Mi (the
+      generated 100m CPU limit makes the Torque Agent crash at start).
+    - deployment.image.tag: 2.0.39404467957 or newer (older Torque Agents
+      cannot relay model calls).
+    Leave the ollama component as is, or change the models under
+    ollama.models. The values hold the Torque Agent's cluster token, and AI
+    Factory keeps them in plain text in the workload; treat the AIWorkload
+    as a secret.
 
-    If this cluster already runs a Torque agent, clear the
-    torque-agent-chart component's Include box and use that agent below.
-    Install the agent component at most once per cluster.
+    If this cluster already runs a Torque Agent, clear the
+    torque-agent-chart component's Include box and use that Torque Agent in
+    the next steps. Install the Torque Agent component at most once per
+    cluster.
 
     NEXT STEPS
-    When the agent shows Active in Torque, register the model with
-    Torque (Settings > AI model connections, or the API): upstream URL
-    http://ollama.<workload-namespace>.svc.cluster.local:11434/v1, agent =
-    your agent, chat model qwen2.5:7b, embedding model
-    nomic-embed-text. The Torque AI assistant then answers from this
-    cluster. Full steps, API examples and cleanup:
+    1) Wait until the Torque Agent shows Active on Torque's Agents page.
+    2) Register the model as an AI model connection in Torque (Settings >
+       AI model connections, or the API):
+       upstream URL:    http://ollama.<workload-namespace>.svc.cluster.local:11434/v1
+       Torque Agent:    your Torque Agent's name
+       chat model:      qwen2.5:7b
+       embedding model: nomic-embed-text
+    3) Open Torque Copilot: it now answers from the model on this cluster.
+    Full steps, API examples and cleanup:
     https://github.com/SUSE/partner-blueprints/blob/main/partners/quali/README.md
     Support for this blueprint is provided by Quali (https://www.quali.com).
   components:
@@ -126,7 +153,7 @@ spec:
             nvidiaResource: nvidia.com/gpu
           models:
             # Both are pulled at first start. qwen2.5:7b (about 4.7 GB, tool
-            # calling) answers the Torque AI chat; nomic-embed-text serves
+            # calling) answers Torque Copilot; nomic-embed-text serves
             # Torque's embedding requests.
             pull:
               - qwen2.5:7b
@@ -152,22 +179,25 @@ spec:
             cpu: "1"
             memory: 3Gi
 
-    # --- Quali Torque agent: connects this cluster to Torque -------------------
+    # --- Torque Agent: connects this cluster to Torque (not an AI component) ---
     # No targetNamespace: the release stays with the workload, and the chart
     # creates the namespaces named in its values. Skip this component (clear
-    # Include) on a cluster that already runs a Torque agent.
+    # Include) on a cluster that already runs a Torque Agent.
     - chartName: torque-agent-chart
       chartRepo: quali
       chartVersion: 1.0.1794390893
       values:
         # REPLACE THIS WHOLE BLOCK with the values.yaml Torque generated for
-        # your agent (Agents > Add Agent > Kubernetes > Helm): every name in
-        # it is derived from the agent's cluster id. Then correct two things:
+        # your Torque Agent (Agents > Add Agent > Kubernetes > Helm): every
+        # name in it is derived from the Torque Agent's cluster id. Then
+        # correct two things:
         #   deployment.resources.limits: at least cpu 500m, memory 512Mi, as
-        #     below. Torque generates 100m / 200Mi, and the agent then dies at
-        #     start with "server did not complete the HTTP/2 handshake".
+        #     below. Torque generates 100m / 200Mi, and the Torque Agent then
+        #     dies at start with "server did not complete the HTTP/2
+        #     handshake".
         #   deployment.image.tag: 2.0.39404467957 (2026-10-20) or newer, for
-        #     in-network model calls. Older agents connect but cannot relay.
+        #     in-network model calls. Older Torque Agents connect but cannot
+        #     relay model calls.
         torque:
           clusterId: ""
           clusterToken: ""
