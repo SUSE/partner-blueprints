@@ -29,14 +29,17 @@
 # earlier. See partners/buoyant/README.md, "Deploy order".
 #
 # The Kinference and gateway charts are not SUSE charts. They are Apache-2.0
-# and come from two public OCI registries that you add once per cluster as the
-# AI Factory repositories kinference and buoyant: see PREREQUISITES. The
-# gateway and the picker are alpha software.
+# and come from two public OCI repositories that you add once, on the Rancher
+# local cluster, as the AI Factory repositories kinference and buoyant: see
+# PREREQUISITES. The gateway and the picker are alpha software.
 #
-# Verified end to end on AI Factory 2.4.0 and 2.5.0 with a CPU build of vLLM
-# and the upstream vllm-stack chart. Not verified on a GPU cluster or against
-# the Application Collection copy of that chart yet: see
-# partners/buoyant/README.md, "Verification".
+# Not run as written yet. A CPU variant generated from this file (the same
+# components and wiring; a 135M model with dummy weights, vLLM 0.34.0's own
+# CPU image, the upstream vllm-stack chart, no model volume) passed end to
+# end with AI Factory 2.5.0 (RKE2 v1.36.6, Rancher 2.15.3) and with AI Factory
+# 2.4.0 (RKE2 v1.35.11, Rancher 2.14.3).
+# Not run: a GPU cluster, the Application Collection chart and image, the
+# install wizard. See partners/buoyant/README.md, "Verification".
 apiVersion: ai-factory.suse.com/v1alpha1
 kind: Blueprint
 metadata:
@@ -55,22 +58,28 @@ spec:
     Gateway receives OpenAI-compatible requests and asks Kinference which vLLM
     worker to use. Kinference picks from each worker's live KV-cache events
     and load, so a request lands on a worker that already holds its prompt
-    prefix. Alpha software: not for production.
+    prefix. Alpha software: Kinference 0.1.0-alpha.8 and Buoyant Gateway
+    0.1.0-alpha.7, not for production.
 
     PREREQUISITES
-    1) Gateway API CRDs v1.5.1 (standard channel), once per cluster:
-         kubectl apply --server-side -f \
-           https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/standard-install.yaml
-    2) Two chart repositories, once per cluster. In the AI Factory UI:
-       Settings > Repositories > Add Repository, type OCI, no credentials:
+    1) The Gateway API CRDs (standard channel) on the target cluster. Check
+       whether they are already there:
+         kubectl get crd gatewayclasses.gateway.networking.k8s.io \
+           gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io
+       RKE2 installs them from v1.37 whatever the ingress controller, and
+       before that with Traefik, its default for new clusters from v1.36. If
+       they are missing, add them as RKE2's documentation describes:
+         https://docs.rke2.io/networking/networking_services#gateway-api
+    2) Two chart repositories, once, on the Rancher local cluster. AI Factory
+       takes each chart's URL from them. In AI Factory: Settings >
+       Repositories > Add Repository, type OCI, no credentials:
          kinference   oci://ghcr.io/kinference-ai/charts
          buoyant      oci://ghcr.io/buoyantio/charts
-       Test reports an authentication failure for GitHub Container Registry;
-       the charts still install.
     3) SUSE Application Collection access set up in AI Factory, for the vLLM
        Production Stack chart and the vLLM image.
-    4) One NVIDIA GPU per vLLM replica, the GPU Operator and a RuntimeClass
-       named nvidia. A default StorageClass for the 50Gi model volume.
+    4) One NVIDIA GPU per vLLM replica, of compute capability 8.0 or later
+       for dtype bfloat16, the GPU Operator and a RuntimeClass named nvidia.
+       A default StorageClass for the 50Gi model volume.
     5) Install this blueprint once per cluster. The gateway and Kinference
        charts create cluster-wide objects with fixed names: seven CRDs, three
        ClusterRoles and the buoyant-gateway GatewayClass.
@@ -80,7 +89,7 @@ spec:
     version string", press Retry on the workload. Once is enough. Fleet
     sometimes drops the chart version it was given, and these charts have
     pre-release versions only, so there is no stable version to fall back to.
-    Deleting the workload leaves the seven CRDs in place.
+    Deleting the workload leaves the charts' CRDs in place.
 
     ENDPOINT
     Service kinference-gw-gatewayd, port 8080, ClusterIP, in the target
@@ -94,7 +103,9 @@ spec:
     To serve another model, change modelURL, the model name and alias in the
     InferenceWorkerSet, and the GPU and memory requests of the vllm-stack
     component. Cache-aware routing needs two or more replicas (replicaCount),
-    with one GPU each. Add hf_token for a gated model.
+    with one GPU each. The replicas share one ReadWriteOnce model volume, so
+    they have to fit on one node, one GPU each (not tested; see the README).
+    Add hf_token for a gated model.
 
     LICENSING AND SUPPORT
     Kinference and the Buoyant Gateway are Apache-2.0. The default model,
@@ -162,7 +173,8 @@ spec:
             - name: qwen25-1-5b
               registry: dp.apps.rancher.io
               repository: containers/vllm-openai
-              # vLLM 0.34.0. Kinference needs 0.29.0 or later.
+              # vLLM 0.34.0. Kinference needs 0.29.0 or later, and from
+              # 0.30.0 the --enable-scale-out flag below.
               tag: "0.34.0-nvidia-3.1"
               modelURL: Qwen/Qwen2.5-1.5B-Instruct
               replicaCount: 1
@@ -184,6 +196,12 @@ spec:
                 extraArgs:
                   # Kinference counts cached prompt tokens from this.
                   - "--enable-prompt-tokens-details"
+                  # Kinference tokenizes each request through vLLM's
+                  # /v1/chat/completions/render, which vLLM 0.30 and later
+                  # serve only with this flag (0.34.0 answers 403 without
+                  # it). Without it, Kinference routes on load alone, not on
+                  # the KV cache.
+                  - "--enable-scale-out"
                   # Publishes KV-cache events on 5557, and the replay socket
                   # on 5558.
                   # yamllint disable-line rule:line-length
