@@ -22,22 +22,18 @@
 #                    InferenceWorkerSet, the InferencePool, the Gateway and the
 #                    HTTPRoute.
 #
-# Deploy order: none is declared. AI Factory installs the five components at
-# the same time, and in our tests all five came up without one. The dependsOn
-# field would order them, but it needs aif-operator 2.5.0, and a Blueprint
-# that sets it stops the whole partner catalog from syncing on 2.4.0 and
-# earlier. See partners/buoyant/README.md, "Deploy order".
+# Deploy order: set with dependsOn, so this blueprint needs aif-operator
+# 2.5.0 or later. See partners/buoyant/README.md, "Deploy order".
 #
-# The Kinference and gateway charts are not SUSE charts. They are Apache-2.0
+# The Kinference and gateway charts are not SUSE charts but Buoyant. They are Apache-2.0
 # and come from two public OCI repositories that you add once, on the Rancher
-# local cluster, as the AI Factory repositories kinference and buoyant: see
+# local cluster, as the ClusterRepos kinference and buoyant: see
 # PREREQUISITES. The gateway and the picker are alpha software.
 #
 # Not run as written yet. A CPU variant generated from this file (the same
-# components and wiring; a 135M model with dummy weights, vLLM 0.34.0's own
-# CPU image, the upstream vllm-stack chart, no model volume) passed end to
-# end with AI Factory 2.5.0 (RKE2 v1.36.6, Rancher 2.15.3) and with AI Factory
-# 2.4.0 (RKE2 v1.35.11, Rancher 2.14.3).
+# components, wiring and dependsOn; a 135M model with dummy weights, vLLM
+# 0.35.0's own CPU image, the upstream vllm-stack chart, no model volume)
+# passed end to end with AI Factory 2.5.0 (RKE2 v1.36.6, Rancher Prime 2.15.3).
 # Not run: a GPU cluster, the Application Collection chart and image, the
 # install wizard. See partners/buoyant/README.md, "Verification".
 apiVersion: ai-factory.suse.com/v1alpha1
@@ -54,7 +50,7 @@ spec:
   version: 0.1.0
   description: |
     Installs Kinference, Buoyant's open source inference control plane, in
-    front of one vLLM model from the SUSE Application Collection. The Buoyant
+    front of one vLLM model from the SUSE AI Factory catalog. The Buoyant
     Gateway receives OpenAI-compatible requests and asks Kinference which vLLM
     worker to use. Kinference picks from each worker's live KV-cache events
     and load, so a request lands on a worker that already holds its prompt
@@ -66,29 +62,40 @@ spec:
        whether they are already there:
          kubectl get crd gatewayclasses.gateway.networking.k8s.io \
            gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io
-       RKE2 installs them from v1.37 whatever the ingress controller, and
-       before that with Traefik, its default for new clusters from v1.36. If
+       RKE2 installs them from v1.37 via the ingress controller (Traefik), its default for new clusters from v1.36. If
        they are missing, add them as RKE2's documentation describes:
          https://docs.rke2.io/networking/networking_services#gateway-api
-    2) Two chart repositories, once, on the Rancher local cluster. AI Factory
-       takes each chart's URL from them. In AI Factory: Settings >
-       Repositories > Add Repository, type OCI, no credentials:
-         kinference   oci://ghcr.io/kinference-ai/charts
-         buoyant      oci://ghcr.io/buoyantio/charts
+    2) Two chart repositories on the Rancher local cluster. AI Factory
+       takes each chart's URL from them. Create them as ClusterRepos:
+         apiVersion: catalog.cattle.io/v1
+         kind: ClusterRepo
+         metadata:
+           name: kinference
+         spec:
+           url: oci://ghcr.io/kinference-ai/charts
+         ---
+         apiVersion: catalog.cattle.io/v1
+         kind: ClusterRepo
+         metadata:
+           name: buoyant
+         spec:
+           url: oci://ghcr.io/buoyantio/charts
     3) SUSE Application Collection access set up in AI Factory, for the vLLM
        Production Stack chart and the vLLM image.
     4) One NVIDIA GPU per vLLM replica, of compute capability 8.0 or later
        for dtype bfloat16, the GPU Operator and a RuntimeClass named nvidia.
-       A default StorageClass for the 50Gi model volume.
-    5) Install this blueprint once per cluster. The gateway and Kinference
+    5) A default StorageClass for the 50Gi model volume.
+    6) Install this blueprint once per cluster. The gateway and Kinference
        charts create cluster-wide objects with fixed names: seven CRDs, three
        ClusterRoles and the buoyant-gateway GatewayClass.
 
     AFTER INSTALLING
     If a component stops at "could not locate a version matching provided
-    version string", press Retry on the workload. Once is enough. Fleet
-    sometimes drops the chart version it was given, and these charts have
-    pre-release versions only, so there is no stable version to fall back to.
+    version string", press Retry on the workload; the components that depend
+    on it wait until then. Once is enough. Fleet sometimes drops the chart
+    version it was given, and these charts have pre-release versions only, so
+    there is no stable version to fall back to. Fleet tracks this as
+    https://github.com/rancher/fleet/issues/5943
     Deleting the workload leaves the charts' CRDs in place.
 
     ENDPOINT
@@ -113,7 +120,9 @@ spec:
     blueprint; it is not a SUSE-supported product. Documentation:
     https://kinference.ai/docs/
   components:
-    # --- Gateway CRDs: Extension, BackendBinding, GatewayBackend -------------
+    # --- The gateway's own CRDs (gateway.linkerd.io): Extension,
+    # BackendBinding, GatewayBackend. Not the Gateway API CRDs of
+    # prerequisite 1, which this blueprint does not install.
     - chartName: gateway-crds
       chartRepo: buoyant
       chartVersion: 0.1.0-alpha.7
@@ -122,14 +131,14 @@ spec:
     # The chart renders a GatewayClass, so the Gateway API CRDs must exist
     # before it installs (prerequisite 1). The data plane is not in the chart:
     # the control plane creates a gatewayd Deployment and Service for each
-    # Gateway, here kinference-gw-gatewayd.
+    # Gateway, here kinference-gw-gatewayd. The control plane keeps the
+    # chart's default of two replicas; leader election picks the one that
+    # writes.
     - chartName: gateway
       chartRepo: buoyant
       chartVersion: 0.1.0-alpha.7
-      values:
-        controlPlane:
-          # The chart's default is 2, for leader election across nodes.
-          replicas: 1
+      dependsOn:
+        - gateway-crds
 
     # --- Kinference CRDs ------------------------------------------------------
     - chartName: kinference-crds
@@ -143,6 +152,10 @@ spec:
     - chartName: kinference
       chartRepo: kinference
       chartVersion: 0.1.0-alpha.8
+      # Its chat-picker Extension is a gateway.linkerd.io object.
+      dependsOn:
+        - gateway-crds
+        - kinference-crds
       values:
         # Creates the chat-picker Extension (a gateway.linkerd.io object), which
         # puts Kinference in the gateway's request path.
@@ -155,6 +168,11 @@ spec:
     - chartName: vllm-stack
       chartRepo: application-collection
       chartVersion: 0.1.13
+      # Its extraObjects need the gateway's GatewayClass and Kinference's
+      # controllers.
+      dependsOn:
+        - gateway
+        - kinference
       values:
         servingEngineSpec:
           runtimeClassName: nvidia
@@ -173,9 +191,9 @@ spec:
             - name: qwen25-1-5b
               registry: dp.apps.rancher.io
               repository: containers/vllm-openai
-              # vLLM 0.34.0. Kinference needs 0.29.0 or later, and from
+              # vLLM 0.35.0. Kinference needs 0.29.0 or later, and from
               # 0.30.0 the --enable-scale-out flag below.
-              tag: "0.34.0-nvidia-3.1"
+              tag: "0.35.0-nvidia-5.3"
               modelURL: Qwen/Qwen2.5-1.5B-Instruct
               replicaCount: 1
               requestCPU: 4
@@ -198,7 +216,7 @@ spec:
                   - "--enable-prompt-tokens-details"
                   # Kinference tokenizes each request through vLLM's
                   # /v1/chat/completions/render, which vLLM 0.30 and later
-                  # serve only with this flag (0.34.0 answers 403 without
+                  # serve only with this flag (0.35.0 answers 403 without
                   # it). Without it, Kinference routes on load alone, not on
                   # the KV cache.
                   - "--enable-scale-out"

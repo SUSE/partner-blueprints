@@ -19,10 +19,10 @@ client -> Buoyant Gateway (kinference-gw) -> Kinference pick -> vLLM worker
 | Kinference: charts `kinference-crds` and `kinference`, image `cr.kinference.ai/kinference-ai/kinference` | 0.1.0-alpha.8 | **Alpha** |
 | Buoyant Gateway: charts `gateway-crds` and `gateway`, images `cr.kinference.ai/buoyantio/gateway-cp` and `gatewayd` | 0.1.0-alpha.7 | **Alpha** |
 | vLLM Production Stack chart (`vllm-stack`), from the Application Collection | 0.1.13 | not tested yet: the tests used the upstream 0.1.13 |
-| vLLM image (`containers/vllm-openai`), from the Application Collection | 0.34.0-nvidia-3.1 (vLLM 0.34.0) | not tested yet: the tests used vLLM's own CPU image of 0.34.0 |
+| vLLM image (`containers/vllm-openai`), from the Application Collection | 0.35.0-nvidia-5.3 (vLLM 0.35.0) | not tested yet: the tests used vLLM's own CPU image of 0.35.0 |
 | Model, from Hugging Face | Qwen/Qwen2.5-1.5B-Instruct | not tested yet: the tests served HuggingFaceTB/SmolLM2-135M-Instruct with dummy weights; change it at install time |
-| Gateway API CRDs, standard channel (a prerequisite, not installed by the blueprint) | tested with v1.5.1 and v1.7.0 | |
-| SUSE AI Factory | aif-operator 2.4.0 or later | tested with 2.4.0 (RKE2 v1.35.11) and 2.5.0 (RKE2 v1.36.6, k3s) |
+| Gateway API CRDs, standard channel (a prerequisite, not installed by the blueprint) | tested with v1.7.0, which RKE2 v1.36.6 installs | |
+| SUSE AI Factory | aif-operator 2.5.0 or later | tested with 2.5.0 (RKE2 v1.36.6, Rancher Prime 2.15.3) |
 
 Kinference and the Buoyant Gateway are alpha software: both publish
 pre-release versions only, and their custom resources are `v1alpha1`, so
@@ -37,7 +37,7 @@ blueprint. Our tests used the `local` cluster as the target.
 
 In AI Factory, on the Rancher `local` cluster:
 
-- **SUSE AI Factory with aif-operator 2.4.0 or later.** The operator syncs
+- **SUSE AI Factory with aif-operator 2.5.0 or later.** The operator syncs
   this catalog by default.
 - **SUSE Application Collection access** with a SUSE AI subscription, set up
   in AI Factory's Settings as
@@ -46,8 +46,26 @@ In AI Factory, on the Rancher `local` cluster:
   [vLLM Production Stack](https://apps.rancher.io/applications/vllm-stack)
   chart (`vllm-stack`) and the vLLM image come from the Application
   Collection.
-- **The `kinference` and `buoyant` chart repositories**: see
-  [Chart repositories](#chart-repositories).
+- **The `kinference` and `buoyant` chart repositories.** AI Factory takes
+  each chart's URL from them. Create them as ClusterRepos:
+
+  ```shell
+  kubectl apply -f - <<'EOF'
+  apiVersion: catalog.cattle.io/v1
+  kind: ClusterRepo
+  metadata:
+    name: kinference
+  spec:
+    url: oci://ghcr.io/kinference-ai/charts
+  ---
+  apiVersion: catalog.cattle.io/v1
+  kind: ClusterRepo
+  metadata:
+    name: buoyant
+  spec:
+    url: oci://ghcr.io/buoyantio/charts
+  EOF
+  ```
 
 On the target cluster:
 
@@ -59,9 +77,8 @@ On the target cluster:
     gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io
   ```
 
-  From v1.37, RKE2 installs them whatever the ingress controller; on earlier
-  releases it installs them with its Traefik ingress controller, the default
-  for new clusters from v1.36. If they are missing, add them as
+  RKE2 installs them from v1.37 via the ingress controller (Traefik), its
+  default for new clusters from v1.36. If they are missing, add them as
   [RKE2's documentation](https://docs.rke2.io/networking/networking_services#gateway-api)
   describes rather than applying a Gateway API release yourself: CRDs
   installed by hand can stop RKE2's Traefik from installing its own later.
@@ -90,51 +107,19 @@ What each component asks the cluster for:
 |---|---|
 | vLLM engine | 4 CPU, 16Gi of memory and 1 GPU for each replica, and one 50Gi model volume that the replicas share |
 | Kinference | 200m CPU, 256Mi of memory (limits: 2 CPU, 2Gi) |
-| Gateway control plane and data plane | none set by the charts |
-
-## Chart repositories
-
-The blueprint names each chart's repository, and AI Factory takes the chart's
-URL from it, so add both repositories once, on the Rancher `local` cluster.
-Without them the workload waits for the repository (on 2.5.0:
-`Waiting for repository "buoyant"`) and installs nothing. Both are public and
-need no credentials.
-
-In AI Factory: **Settings > Repositories > Add Repository**, Repository Type
-`OCI`, then **Apply**
-([SUSE's documentation](https://documentation.suse.com/suse-ai-factory/latest/html/AI-Factory-deployment/ai-factory-post-deployment.html#ai-factory-custom-repos)):
-
-| Repository Name | Repository URL |
-|---|---|
-| `kinference` | `oci://ghcr.io/kinference-ai/charts` |
-| `buoyant` | `oci://ghcr.io/buoyantio/charts` |
-
-Or with `kubectl`, on an AI Factory with no custom repositories yet
-(`kubectl -n aif-operator get settings.ai-factory.suse.com settings -o jsonpath='{.spec.customRepos}'`
-prints nothing). The patch replaces the whole list, and AI Factory deletes the
-repositories that drop out of it, so if you already have some, use the UI:
-
-```shell
-kubectl -n aif-operator patch settings.ai-factory.suse.com settings --type=merge -p '{"spec":{"customRepos":[
-  {"name":"kinference","type":"oci","url":"oci://ghcr.io/kinference-ai/charts"},
-  {"name":"buoyant","type":"oci","url":"oci://ghcr.io/buoyantio/charts"}]}}'
-kubectl get clusterrepos.catalog.cattle.io kinference buoyant
-```
-
-Rancher marks both repositories `OCIDownloaded: False` ("403: Forbidden"), and
-SUSE's documentation lists a failing **Test** for GitHub Container Registry as
-a known limitation; neither stops an install.
+| Gateway control plane (two replicas) and data plane | none set by the charts |
 
 ## Install
 
-1. Check that the Gateway API CRDs are there, and add the two repositories,
-   as above.
+1. Check that the Gateway API CRDs are there, and create the two
+   repositories, as above.
 2. In AI Factory: **Blueprints > Kinference (vLLM, GPU) > Install**. Choose the
    target cluster and namespace, keep the deploy strategy **Fleet Bundle** (the
    one we tested), and deploy. SUSE's documentation describes the wizard:
    [How do I install blueprints?](https://documentation.suse.com/suse-ai-factory/latest/html/AI-Factory-usage/ai-factory-managing-blueprints.html#ai-factory-managing-blueprints-install)
 3. If a component stops at `could not locate a version matching provided
-   version string`, press **Retry** on the workload. Once is enough. See
+   version string`, press **Retry** on the workload. The components that
+   depend on it wait until then. Once is enough. See
    [Known issue](#known-issue-a-component-loses-its-chart-version).
 
 The workload is ready when AI Factory shows it `Running` and the worker set
@@ -201,17 +186,15 @@ ClusterIP`; without it the gateway would create a LoadBalancer Service.
 
 ## Deploy order
 
-The blueprint declares no deploy order. AI Factory installs the five
-components at the same time, although three of them need another's CRDs. In
-our tests all five came up without an order, three times out of three from a
-cluster without those CRDs.
+The blueprint sets `dependsOn`, so it needs aif-operator 2.5.0 or later. AI
+Factory installs the two CRD charts first, then the gateway and Kinference,
+then vLLM:
 
-The `dependsOn` field of aif-operator 2.5.0 would order them. This blueprint
-does not use it, because a Blueprint that sets it cannot be applied on
-aif-operator 2.4.0 or 2.3.1: their Blueprint CRD has no such field. Those
-operators sync this catalog too, by default and as one Fleet bundle, so one
-such Blueprint would stop the catalog from syncing for every partner on those
-clusters.
+| Component | Waits for |
+|---|---|
+| `gateway` | `gateway-crds` |
+| `kinference` | `gateway-crds`, `kinference-crds` |
+| `vllm-stack` | `gateway`, `kinference` |
 
 ## Known issue: a component loses its chart version
 
@@ -227,10 +210,13 @@ the latest version instead. The Kinference and gateway charts have pre-release
 versions only, so there is no latest stable version, and the download fails.
 The `vllm-stack` chart has stable versions, so there the same fault installs
 the newest one without an error (we saw 0.1.14 in place of 0.1.13 once, with
-the upstream chart, and Retry put 0.1.13 back). In our tests (installs without
-`dependsOn`) it happened to 24 of 70 components with Fleet v0.15.4 (Rancher
+the upstream chart, and Retry put 0.1.13 back). In our tests without
+`dependsOn` it happened to 24 of 70 components with Fleet v0.15.4 (Rancher
 2.14.3; aif-operator 2.4.0, 2.5.0-rc.3 and 2.5.0), and to 7 of 35 with Fleet
-v0.16.3 (Rancher 2.15.3; aif-operator 2.5.0).
+v0.16.3 (Rancher 2.15.3; aif-operator 2.5.0). With this blueprint's
+`dependsOn` (Rancher Prime 2.15.3, Fleet v0.16.3, aif-operator 2.5.0), each of
+five installs lost the version of one or two components, and the components
+that depend on them waited until the Retry.
 
 Fleet tracks this as
 [rancher/fleet#5943](https://github.com/rancher/fleet/issues/5943), with a fix
@@ -238,7 +224,7 @@ proposed in [#5944](https://github.com/rancher/fleet/pull/5944).
 
 Press **Retry** on the workload. Fleet then takes the version from the
 HelmOp's status, which is correct, and the component deploys. One Retry was
-enough each of the nine times we used it after a lost version.
+enough each of the 14 times we used it after a lost version.
 
 ## Remove it
 
@@ -255,34 +241,31 @@ kubectl get crd -o name | grep -E '\.(kinference\.buoyant\.io|gateway\.linkerd\.
 
 ## Verification
 
-What has and has not been run, as of 2026-12-15. "The CPU variant" is
-generated from the blueprint file by our test rig: the same five components and
-wiring, with vLLM 0.34.0 on CPU (vLLM's own image) serving
+What has and has not been run, as of 2026-12-17. "The CPU variant" is
+generated from the blueprint file by our test rig: the same five components,
+wiring and `dependsOn`, with vLLM 0.35.0 on CPU (vLLM's own image) serving
 `HuggingFaceTB/SmolLM2-135M-Instruct` with dummy weights, two replicas, no
 model volume, and the upstream `vllm-stack` 0.1.13 chart.
 
 | | Status |
 |---|---|
 | The blueprint file against this repo's four CI checks | passes |
-| The blueprint file applied with server-side apply and strict validation to the Blueprint CRD of aif-operator 2.3.1, 2.4.0 and 2.5.0 | applies, and is stored as written |
+| The blueprint file applied with server-side apply and strict validation to the Blueprint CRD of aif-operator 2.5.0 | applies, and is stored as written. The 2.3.1 and 2.4.0 CRDs reject it for `dependsOn` alone, so 2.5.0 is required |
 | The five components rendered with `helm template`, and the wiring between them | passes, with the upstream `vllm-stack` 0.1.13 chart |
-| The CPU variant on RKE2 v1.36.6 with its default Traefik and the Gateway API v1.7.0 CRDs RKE2 installs, Rancher 2.15.3, Fleet v0.16.3, AI Factory 2.5.0 | installs (one **Retry**, see the known issue); requests through the gateway succeed; 5 of 5 repeated prompts went back to the worker that held them; no pick fell back to load-only scoring; no warning or error in the gateway's or Kinference's logs while the requests ran. An earlier run of the rig's `dependsOn` variant, without the log check, also passed with Traefik's own Gateway API provider switched on |
-| The CPU variant on RKE2 v1.35.11 with its default ingress-nginx, Rancher 2.14.3, Fleet v0.15.4, AI Factory 2.4.0 | without the Gateway API CRDs it fails (`no matches for kind "GatewayClass"`, `"Gateway"`, `"HTTPRoute"`); with the CRDs from RKE2's Traefik, added as RKE2 documents, the same checks as above pass |
-| The CPU variant on k3s v1.34.13 (its Traefik turned off) with the Gateway API v1.5.1 CRDs, Rancher 2.14.3, AI Factory 2.5.0, applied over an earlier install | requests through the gateway succeed; 5 of 5 repeated prompts went back to the worker that held them; no pick fell back to load-only scoring; no warning or error in the logs while the requests ran |
-| `/v1/messages` and `/v1/completions` through the pool (RKE2 v1.36.6) | both answer; messages are routed on the cache, completions on load alone |
-| The Gateway API check on RKE2 v1.35.11 and v1.36.6, and the `kubectl` steps for the repositories on AI Factory 2.4.0 and 2.5.0, as written here | as described above |
+| The CPU variant on RKE2 v1.36.6 with its default Traefik and the Gateway API v1.7.0 CRDs RKE2 installs, Rancher Prime 2.15.3 with cert-manager v1.21.0 as SUSE AI Factory 2.5.0's release manifest installs them, Fleet v0.16.3, AI Factory 2.5.0; the two repositories created with the command above; Application Collection credentials stored as SUSE's documentation describes | five installs, each in the `dependsOn` order and each needing one **Retry** (see the known issue); requests through the gateway succeed; 5 of 5 repeated prompts reused the cached prompt on the worker that held it; no request went untokenized and no pick fell back to load-only scoring; no warning or error in the logs of the gateway's two control-plane replicas, its data plane or Kinference while the requests ran |
+| `/v1/messages` and `/v1/completions` through the pool, same platform | both answer. Repeated `/v1/messages` prompts went back to the worker that held them (`cache_read_input_tokens`, and that worker's own prefix-cache counter); completions are routed on load alone. `/v1/models` answers 400, an unknown model 503 |
+| Deleting the workload, same platform | removes the five Helm releases and the GatewayClass; the seven CRDs and `loraadapters.production-stack.vllm.ai` stay |
 | This blueprint on a GPU cluster, with the Application Collection chart and image | **not run** |
 | The model volume, and several replicas sharing it | **not run** |
 | A downstream cluster as the target | **not run** |
 | The install wizard and the **Publish to Fleet Git** strategy | **not run**: the tests created the workload with `kubectl`, Fleet Bundle strategy |
-| Real Application Collection credentials | **not run**: placeholder credentials |
+| Real Application Collection credentials | **not run**: placeholder values |
 
-How the tests differ from SUSE AI Factory 2.5.0's own platform (RKE2 v1.36.6,
-Rancher 2.15.3 Prime with cert-manager, the NVIDIA GPU Operator, and a storage
-class): one RKE2 node in a Docker container, with the `local` cluster as the
-target; the community Rancher chart without cert-manager or an ingress, driven
-with `kubectl`; no GPU and no storage class; and the CPU variant above in place
-of the blueprint file's GPU model and the Application Collection chart and image.
+How the tests differ from SUSE AI Factory 2.5.0's own platform: one RKE2 node
+in a Docker container (Ubuntu 24.04, not SLES 16), with the `local` cluster as
+the target; no GPU, GPU Operator or storage class; the workload created with
+`kubectl`; and the CPU variant above in place of the blueprint file's GPU
+model and the Application Collection chart and image.
 
 ## Documentation
 
