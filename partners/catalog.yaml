@@ -11,11 +11,14 @@ spec:
     by SUSE. For assistance or to report issues, please contact the relevant partner
     directly.
   categories:
+    - inference
     - platform
     - security
   blueprints:
     - name: alchemistudio-with-vllm
       category: platform
+    - name: kinference-vllm
+      category: inference
     - name: tensormesh-suse-ai
     - name: traefik-hub-ai-mcp-gateway
       category: security
