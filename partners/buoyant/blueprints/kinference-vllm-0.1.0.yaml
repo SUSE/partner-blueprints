@@ -30,12 +30,12 @@
 # local cluster, as the ClusterRepos kinference and buoyant: see
 # PREREQUISITES. The gateway and the picker are alpha software.
 #
-# Not run as written yet. A CPU variant generated from this file (the same
-# components, wiring and dependsOn; a 135M model with dummy weights, vLLM
-# 0.35.0's own CPU image, the upstream vllm-stack chart, no model volume)
-# passed end to end with AI Factory 2.5.0 (RKE2 v1.36.6, Rancher Prime 2.15.3).
-# Not run: a GPU cluster, the Application Collection chart and image, the
-# install wizard. See partners/buoyant/README.md, "Verification".
+# SUSE ran this blueprint on a GPU cluster on 2026-12-18 (one NVIDIA A2-16Q,
+# 16 GB). A CPU variant generated from this file (the same components, wiring
+# and dependsOn; a 135M model with dummy weights, vLLM 0.35.0's own CPU image,
+# the upstream vllm-stack chart, no model volume) passes end to end with AI
+# Factory 2.5.0 (RKE2 v1.36.6, Rancher Prime 2.15.3), on the local cluster and
+# on a downstream cluster. See partners/buoyant/README.md, "Verification".
 apiVersion: ai-factory.suse.com/v1alpha1
 kind: Blueprint
 metadata:
@@ -65,8 +65,9 @@ spec:
        RKE2 installs them from v1.37 via the ingress controller (Traefik), its default for new clusters from v1.36. If
        they are missing, add them as RKE2's documentation describes:
          https://docs.rke2.io/networking/networking_services#gateway-api
-    2) Two chart repositories on the Rancher local cluster. AI Factory
-       takes each chart's URL from them. Create them as ClusterRepos:
+    2) Two chart repositories on the Rancher local cluster, also when the
+       target is a downstream cluster. AI Factory takes each chart's URL from
+       them. Create them as ClusterRepos:
          apiVersion: catalog.cattle.io/v1
          kind: ClusterRepo
          metadata:
@@ -91,10 +92,10 @@ spec:
 
     AFTER INSTALLING
     If a component stops at "could not locate a version matching provided
-    version string", press Retry on the workload; the components that depend
-    on it wait until then. Once is enough. Fleet sometimes drops the chart
-    version it was given, and these charts have pre-release versions only, so
-    there is no stable version to fall back to. Fleet tracks this as
+    version string", press Retry in the workload's row on the Workloads page;
+    the components that depend on it wait until then. Fleet sometimes drops
+    the chart version it was given, and these charts have pre-release versions
+    only, so there is no stable version to fall back to. Fleet tracks this as
     https://github.com/rancher/fleet/issues/5943
     Deleting the workload leaves the charts' CRDs in place.
 
@@ -210,7 +211,9 @@ spec:
                 runner: "auto"
                 maxModelLen: 16384
                 dtype: bfloat16
-                gpuMemoryUtilization: 0.9
+                # 0.8, not 0.9: at 0.9 the engine does not fit a 16 GB GPU
+                # (SUSE's test on an NVIDIA A2-16Q).
+                gpuMemoryUtilization: 0.8
                 extraArgs:
                   # Kinference counts cached prompt tokens from this.
                   - "--enable-prompt-tokens-details"

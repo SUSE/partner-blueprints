@@ -18,9 +18,9 @@ client -> Buoyant Gateway (kinference-gw) -> Kinference pick -> vLLM worker
 |---|---|---|
 | Kinference: charts `kinference-crds` and `kinference`, image `cr.kinference.ai/kinference-ai/kinference` | 0.1.0-alpha.8 | **Alpha** |
 | Buoyant Gateway: charts `gateway-crds` and `gateway`, images `cr.kinference.ai/buoyantio/gateway-cp` and `gatewayd` | 0.1.0-alpha.7 | **Alpha** |
-| vLLM Production Stack chart (`vllm-stack`), from the Application Collection | 0.1.13 | not tested yet: the tests used the upstream 0.1.13 |
-| vLLM image (`containers/vllm-openai`), from the Application Collection | 0.35.0-nvidia-5.3 (vLLM 0.35.0) | not tested yet: the tests used vLLM's own CPU image of 0.35.0 |
-| Model, from Hugging Face | Qwen/Qwen2.5-1.5B-Instruct | not tested yet: the tests served HuggingFaceTB/SmolLM2-135M-Instruct with dummy weights; change it at install time |
+| vLLM Production Stack chart (`vllm-stack`), from the Application Collection | 0.1.13 | run on a GPU by SUSE (see [Verification](#verification)); our tests used the upstream 0.1.13 |
+| vLLM image (`containers/vllm-openai`), from the Application Collection | 0.35.0-nvidia-5.3 (vLLM 0.35.0) | run on a GPU by SUSE; our tests used vLLM's own CPU image of 0.35.0 |
+| Model, from Hugging Face | Qwen/Qwen2.5-1.5B-Instruct | run on a GPU by SUSE; our tests served HuggingFaceTB/SmolLM2-135M-Instruct with dummy weights; change it at install time |
 | Gateway API CRDs, standard channel (a prerequisite, not installed by the blueprint) | tested with v1.7.0, which RKE2 v1.36.6 installs | |
 | SUSE AI Factory | aif-operator 2.5.0 or later | tested with 2.5.0 (RKE2 v1.36.6, Rancher Prime 2.15.3) |
 
@@ -33,7 +33,8 @@ production.
 
 Two clusters are involved, and they can be the same one: the Rancher `local`
 cluster, where AI Factory runs, and the target cluster, where you install the
-blueprint. Our tests used the `local` cluster as the target.
+blueprint. Our tests used both the `local` cluster and a downstream cluster as
+the target.
 
 In AI Factory, on the Rancher `local` cluster:
 
@@ -47,7 +48,8 @@ In AI Factory, on the Rancher `local` cluster:
   chart (`vllm-stack`) and the vLLM image come from the Application
   Collection.
 - **The `kinference` and `buoyant` chart repositories.** AI Factory takes
-  each chart's URL from them. Create them as ClusterRepos:
+  each chart's URL from them, on the `local` cluster only, also when the
+  target is a downstream cluster. Create them there as ClusterRepos:
 
   ```shell
   kubectl apply -f - <<'EOF'
@@ -76,6 +78,17 @@ On the target cluster:
   kubectl get crd gatewayclasses.gateway.networking.k8s.io \
     gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io
   ```
+
+  If it lists all three, they are installed and nothing more is needed:
+
+  ```
+  NAME                                       CREATED AT
+  gatewayclasses.gateway.networking.k8s.io   2026-12-18T14:52:13Z
+  gateways.gateway.networking.k8s.io         2026-12-18T14:52:13Z
+  httproutes.gateway.networking.k8s.io       2026-12-18T14:52:13Z
+  ```
+
+  For a missing one it prints `Error from server (NotFound)` instead.
 
   RKE2 installs them from v1.37 via the ingress controller (Traefik), its
   default for new clusters from v1.36. If they are missing, add them as
@@ -118,18 +131,37 @@ What each component asks the cluster for:
    one we tested), and deploy. SUSE's documentation describes the wizard:
    [How do I install blueprints?](https://documentation.suse.com/suse-ai-factory/latest/html/AI-Factory-usage/ai-factory-managing-blueprints.html#ai-factory-managing-blueprints-install)
 3. If a component stops at `could not locate a version matching provided
-   version string`, press **Retry** on the workload. The components that
-   depend on it wait until then. Once is enough. See
+   version string`, press **Retry** in the workload's row on AI Factory's
+   **Workloads** page. The components that depend on it wait until then. See
    [Known issue](#known-issue-a-component-loses-its-chart-version).
 
 The workload is ready when AI Factory shows it `Running` and the worker set
 has a ready endpoint for each vLLM replica. Fleet may keep showing the
 `vllm-stack` component as `Modified`; with the upstream chart that is
-cosmetic, and the workload still runs:
+cosmetic, and the workload still runs. On the target cluster:
 
 ```shell
 kubectl -n <namespace> get inferenceworkersets,inferencepools,gateway,httproute
 ```
+
+A ready install with the default single replica shows:
+
+```
+NAME                                                   READY   STATE      AGE
+inferenceworkerset.kinference.buoyant.io/qwen25-1-5b   1       Accepted   51s
+
+NAME                                                 POLICY   DESTINATIONS   STATE      AGE
+inferencepool.kinference.buoyant.io/inference-pool            1              Accepted   51s
+
+NAME                                              CLASS             ADDRESS       PROGRAMMED   AGE
+gateway.gateway.networking.k8s.io/kinference-gw   buoyant-gateway   10.43.79.52   True         51s
+
+NAME                                                   HOSTNAMES   AGE
+httproute.gateway.networking.k8s.io/kinference-route               51s
+```
+
+`READY` is the number of vLLM replicas that are ready, and the Gateway has to
+be `PROGRAMMED`.
 
 ## Use it
 
@@ -215,16 +247,28 @@ the upstream chart, and Retry put 0.1.13 back). In our tests without
 2.14.3; aif-operator 2.4.0, 2.5.0-rc.3 and 2.5.0), and to 7 of 35 with Fleet
 v0.16.3 (Rancher 2.15.3; aif-operator 2.5.0). With this blueprint's
 `dependsOn` (Rancher Prime 2.15.3, Fleet v0.16.3, aif-operator 2.5.0), each of
-five installs lost the version of one or two components, and the components
-that depend on them waited until the Retry.
+seven installs, on the `local` cluster and on a downstream cluster, lost the
+version of one or two components, and the components that depend on them
+waited until it was fixed.
 
 Fleet tracks this as
 [rancher/fleet#5943](https://github.com/rancher/fleet/issues/5943), with a fix
 proposed in [#5944](https://github.com/rancher/fleet/pull/5944).
 
-Press **Retry** on the workload. Fleet then takes the version from the
-HelmOp's status, which is correct, and the component deploys. One Retry was
-enough each of the 14 times we used it after a lost version.
+To fix it, press **Retry** in the workload's row on AI Factory's **Workloads**
+page. The button shows while the workload is `Degraded` or `Failed`. AI
+Factory then has Fleet deploy every component again; Fleet takes the version
+from each HelmOp's status, which is correct, and the components deploy. One
+Retry was enough each of the 15 times we used it, on the `local` cluster and
+on a downstream cluster.
+
+Pausing and unpausing the failing component's HelmOp in Rancher fixes it the
+same way: **Continuous Delivery > Resources > Helm Ops**, in the workspace of
+the target cluster (`fleet-default` for a downstream cluster, `fleet-local`
+for `local`), **Pause** and then **Unpause**. It fixes one component at a
+time, and a component that AI Factory creates later, once its dependencies are
+ready, can lose its version too: in our test `kinference` did, after
+`kinference-crds` was fixed, and needed the same again.
 
 ## Remove it
 
@@ -241,7 +285,7 @@ kubectl get crd -o name | grep -E '\.(kinference\.buoyant\.io|gateway\.linkerd\.
 
 ## Verification
 
-What has and has not been run, as of 2026-12-17. "The CPU variant" is
+What has and has not been run, as of 2026-12-18. "The CPU variant" is
 generated from the blueprint file by our test rig: the same five components,
 wiring and `dependsOn`, with vLLM 0.35.0 on CPU (vLLM's own image) serving
 `HuggingFaceTB/SmolLM2-135M-Instruct` with dummy weights, two replicas, no
@@ -255,17 +299,18 @@ model volume, and the upstream `vllm-stack` 0.1.13 chart.
 | The CPU variant on RKE2 v1.36.6 with its default Traefik and the Gateway API v1.7.0 CRDs RKE2 installs, Rancher Prime 2.15.3 with cert-manager v1.21.0 as SUSE AI Factory 2.5.0's release manifest installs them, Fleet v0.16.3, AI Factory 2.5.0; the two repositories created with the command above; Application Collection credentials stored as SUSE's documentation describes | five installs, each in the `dependsOn` order and each needing one **Retry** (see the known issue); requests through the gateway succeed; 5 of 5 repeated prompts reused the cached prompt on the worker that held it; no request went untokenized and no pick fell back to load-only scoring; no warning or error in the logs of the gateway's two control-plane replicas, its data plane or Kinference while the requests ran |
 | `/v1/messages` and `/v1/completions` through the pool, same platform | both answer. Repeated `/v1/messages` prompts went back to the worker that held them (`cache_read_input_tokens`, and that worker's own prefix-cache counter); completions are routed on load alone. `/v1/models` answers 400, an unknown model 503 |
 | Deleting the workload, same platform | removes the five Helm releases and the GatewayClass; the seven CRDs and `loraadapters.production-stack.vllm.ai` stay |
-| This blueprint on a GPU cluster, with the Application Collection chart and image | **not run** |
+| The CPU variant on a downstream cluster: a second RKE2 v1.36.6 node, imported into the same Rancher Prime 2.15.3 with AI Factory 2.5.0 | with the two repositories only on the target cluster, the workload waits at `ClusterRepoNotReady` ("Waiting for repository "buoyant"") and nothing reaches the target. With them only on `local`, created with the command above, AI Factory writes the HelmOps to `fleet-default` and the install runs on the target. Two installs, one with two replicas and one with the blueprint's names and single replica; each lost two versions, fixed by **Retry** (sent as the UI sends it) and by pausing and unpausing the HelmOps. Then the same checks as above pass on both |
+| This blueprint on a GPU cluster, with the Application Collection chart and image | run by SUSE's reviewer on 2026-12-18 on one NVIDIA A2-16Q (16 GB): `/v1/chat/completions` answered, with vLLM 0.35.0. It needed a retry of the deployments, and `gpuMemoryUtilization` 0.8 to fit the GPU, now the blueprint's value. Not run by us |
 | The model volume, and several replicas sharing it | **not run** |
-| A downstream cluster as the target | **not run** |
 | The install wizard and the **Publish to Fleet Git** strategy | **not run**: the tests created the workload with `kubectl`, Fleet Bundle strategy |
 | Real Application Collection credentials | **not run**: placeholder values |
 
 How the tests differ from SUSE AI Factory 2.5.0's own platform: one RKE2 node
-in a Docker container (Ubuntu 24.04, not SLES 16), with the `local` cluster as
-the target; no GPU, GPU Operator or storage class; the workload created with
-`kubectl`; and the CPU variant above in place of the blueprint file's GPU
-model and the Application Collection chart and image.
+per cluster, in a Docker container (Ubuntu 24.04, not SLES 16); Rancher's
+server URL set by the test rig rather than at the first login; no GPU, GPU
+Operator or storage class; the workload created with `kubectl`; and the CPU
+variant above in place of the blueprint file's GPU model and the Application
+Collection chart and image.
 
 ## Documentation
 
