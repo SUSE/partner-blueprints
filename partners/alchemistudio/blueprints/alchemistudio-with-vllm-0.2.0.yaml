@@ -53,8 +53,8 @@ spec:
       stops with a clear message if both are blank). With only the IP, the app is served at
       "<ip>.nip.io" (or "<ip>.sslip.io": set global.wildcardDns).
 
-    HOW IT INSTALLS: the operator is a once-per-cluster piece. Blueprint components have no
-    install order, so the operator component is set to skip itself when an operator from
+    HOW IT INSTALLS: the operator is a once-per-cluster piece and installs first; the platform
+    waits for it (dependsOn). The operator component skips itself when an operator from
     another release already exists (global.skipIfInstalled), so a second AlchemiStudio instance on
     the same cluster just reuses it. The platform chart then creates one Platform resource
     and the operator deploys the app tier, creates the databases, runs the schema
@@ -74,8 +74,9 @@ spec:
     issue Let's Encrypt certificates yet.
 
     PREREQUISITES:
-      * SUSE AI Factory 2.4.0 or newer on Rancher-managed RKE2. The default git-backed
-        rancher-partner-charts repository is used, no extra ClusterRepo is needed.
+      * SUSE AI Factory 2.5.0 or newer on Rancher-managed RKE2 (2.5.0 added the install
+        order this blueprint needs). The default git-backed rancher-partner-charts
+        repository is used, no extra ClusterRepo is needed.
       * StorageClasses: a ReadWriteOnce class (data tier, vLLM model cache) and a
         ReadWriteMany class (shared AIOS file volume). All default to "longhorn"; change
         global.storageClass, aios.dataPlane.storageClass and the vllm-stack storageClass if
@@ -121,6 +122,10 @@ spec:
     - chartName: alchemistudio-platform
       chartRepo: rancher-partner-charts
       chartVersion: "2.4.0"
+      # The platform chart needs the operator's CRDs, pull secret and license, and stops
+      # without them. AI Factory 2.5.0+ holds this component until the operator is ready.
+      dependsOn:
+        - alchemistudio-operator
       values:
         global:
           # Hostname source: set EITHER this domain OR gateway.loadBalancerIP, here or in

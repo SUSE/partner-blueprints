@@ -29,7 +29,8 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 
 ## Prerequisites
 
-- **SUSE AI Factory 2.4.0 or newer** (aif-operator) on a Rancher-managed **RKE2** cluster.
+- **SUSE AI Factory 2.5.0 or newer** (aif-operator) on a Rancher-managed **RKE2** cluster.
+  2.5.0 added the install order (`dependsOn`) this blueprint uses: operator first, then platform.
 - **Storage.** A ReadWriteOnce and a ReadWriteMany StorageClass. Everything defaults to
   **Longhorn**; without it, set your own class names or the pods stay `Pending`.
 
@@ -172,8 +173,9 @@ Off by default: guardrails, ClamAV scanning, Comply, and the offboarding review.
 - The operator's configuration API answers 503 on this channel (one operator serves many
   platforms), so editing the platform configuration from the Zenith UI is not available yet.
 - Operator observability is off.
-- Operator chart 1.4.0 and platform chart 2.4.0 have been checked offline only. A live install
-  test has not been done for these versions.
+- Operator chart 1.4.0 and platform chart 2.4.0 were installed and tested on RKE2 1.37 with
+  Longhorn and a LoadBalancer. Kata, split namespaces and external data services were not part
+  of that test.
 
 ## Reaching the app without a LoadBalancer
 
