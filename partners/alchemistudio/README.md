@@ -45,6 +45,8 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 - **CSI snapshot controller** and a VolumeSnapshotClass for your storage driver. The backup
   and home-disk jobs use volume snapshots. Defaults assume Longhorn (`driver.longhorn.io`);
   change `platform.snapshotClasses.homeDiskDriver` / `filesDriver` for other drivers.
+  With Longhorn, also set a **backup target** (S3, NFS, Azure Blob or CIFS) in Longhorn. Without
+  it the daily disk backups fail; the rest of the platform is not affected.
 - **A wildcard TLS certificate** for `*.<your-domain>`, with its private key (`tls.mode: byo`).
   Let's Encrypt (`acme`) is refused with the nginx edge. cert-manager is not needed.
 - **One free GPU** with 16 GB or more (e.g. NVIDIA T4) on a node with runtimeclass `nvidia`,

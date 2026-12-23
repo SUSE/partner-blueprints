@@ -84,6 +84,8 @@ spec:
       * A CSI snapshot controller and a VolumeSnapshotClass for your storage driver (the
         backup and home-disk jobs use volume snapshots). Defaults assume Longhorn
         (driver.longhorn.io); change platform.snapshotClasses.* for other drivers.
+        With Longhorn, also set a backup target there (S3, NFS, Azure Blob or CIFS), or the
+        daily disk backups fail.
       * A GPU node with runtimeclass "nvidia" and ONE FREE GPU with 16 GB or more (e.g. T4).
         vLLM tolerates the usual nvidia.com/gpu NoSchedule taint; the platform pods do not.
       * A wildcard TLS certificate for the domain.
