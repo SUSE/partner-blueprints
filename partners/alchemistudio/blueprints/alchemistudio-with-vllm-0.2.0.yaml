@@ -1,15 +1,15 @@
 # =============================================================================
-# AlchemiStudio + vLLM (Qwen, open stack) - version 0.2.0
+# AlchemiStudio + vLLM (Granite, open stack) - version 0.2.0
 # =============================================================================
 # THREE components, all in the namespace you pick in the install wizard except the operator:
 #   1. alchemistudio-operator  - the cluster-wide controller (once per cluster, own namespace).
 #                                 Also runs the activation step (email -> pull secret + license).
 #   2. alchemistudio-platform  - ONE instance: data tier, login, gateway and a Platform
 #                                 resource; the operator then deploys the app tier from it.
-#   3. vllm-stack              - vLLM Production Stack (engine + router) serving Qwen2.5-3B.
+#   3. vllm-stack              - vLLM Production Stack (engine + router) serving Granite 4.0 Micro.
 #
 # HOW THE MODEL LINKING WORKS (a chain of matching identifiers):
-#   vllm-stack modelSpec.modelURL = "Qwen/Qwen2.5-3B-Instruct"
+#   vllm-stack modelSpec.modelURL = "ibm-granite/granite-4.0-micro"
 #        -> router Service "vllm-stack-router-service" (Helm release name "vllm-stack" is
 #           pinned below, the chart names the Service "<release>-router-service")
 #        -> http://vllm-stack-router-service:80/v1 (same namespace as the platform)
@@ -30,12 +30,12 @@ metadata:
     ai-factory.suse.com/blueprint-version: 0.2.0
     ai-factory.suse.com/category: platform
 spec:
-  displayName: "AlchemiStudio + vLLM (Qwen, open stack)"
+  displayName: "AlchemiStudio + vLLM (Granite, open stack)"
   version: "0.2.0"
   source: Partner
   description: |-
     AlchemiStudio AI platform pre-wired to an in-cluster OPEN model: vLLM Production Stack
-    serving Qwen2.5-3B-Instruct (Apache-2.0) as the Copilot chat model, plus a bundled CPU
+    serving IBM Granite 4.0 Micro (Apache-2.0) as the Copilot and Codesk model, plus a bundled CPU
     embedding server (bge-small via HuggingFace TEI) so RAG works. No NVIDIA NGC key, no
     HuggingFace token and no cloud API key are needed.
 
@@ -59,7 +59,13 @@ spec:
     the same cluster just reuses it. The platform chart then creates one Platform resource
     and the operator deploys the app tier, creates the databases, runs the schema
     migrations (with a backup dump first) and schedules the backup and home-disk jobs.
-    The first install can take several minutes while images and model weights download.
+    The first install downloads several very large images (the vLLM engine and router alone are
+    about 10 GB) and the model weights (about 6 GB): allow 15 to 30 minutes.
+
+    ON A SMALL GPU: a 16 GB T4 is enough to try Copilot and Codesk with one or two people. Codesk
+    sends long instructions with every request, so its FIRST message can take several minutes on a
+    T4, and other chats wait meanwhile; later messages reuse the prompt cache and usually
+    answer in seconds. For more users, use a newer GPU with 24 GB or more, or add another model provider.
 
     REACHING THE APP: the AlchemiStudio nginx edge (alchemi-edge-public Service, run by the
     operator) fronts every hostname.
@@ -170,20 +176,23 @@ spec:
           snapshotClasses:
             homeDiskDriver: driver.longhorn.io
             filesDriver: driver.longhorn.io
-        # ---- Auto-configure: seed Qwen (vLLM) as Copilot + bundled TEI embeddings ----
+        # ---- Auto-configure: seed Granite (vLLM) as Copilot + bundled TEI embeddings ----
         selfHostedModel:
           enabled: true
           chat:
             # Router Service of the vllm-stack component below (release "vllm-stack").
             endpointUrl: "http://vllm-stack-router-service:80/v1"
-            model: "Qwen/Qwen2.5-3B-Instruct"   # MUST equal the vLLM modelURL below
+            model: "ibm-granite/granite-4.0-micro"   # MUST equal the vLLM modelURL below
+            modelId: "granite-4-0-micro-suse-open"
+            modelDisplayName: "Granite 4.0 Micro (SUSE vLLM)"
+            description: "Self-hosted IBM Granite 4.0 Micro on in-cluster vLLM."
             contextTokenLimit: 65536            # MUST equal vLLM maxModelLen below
             setAsCopilotDefault: true
           embedding:
             enabled: true                       # bundled CPU TEI (bge-small) -> RAG
 
     # =========================================================================
-    # COMPONENT 3 - vLLM Production Stack serving Qwen2.5-3B on the GPU
+    # COMPONENT 3 - vLLM Production Stack serving Granite 4.0 Micro on the GPU
     # =========================================================================
     # Chart and image shape follow the SUSE Application Collection vllm-stack chart as used
     # in SUSE/partner-blueprints partners/tensormesh (chart 0.1.13). The Helm release name
@@ -198,11 +207,11 @@ spec:
           tolerations:
             - { key: nvidia.com/gpu, operator: Exists, effect: NoSchedule }
           modelSpec:
-            - name: qwen2-5-3b
+            - name: granite-4-0-micro
               registry: dp.apps.rancher.io
               repository: containers/vllm-openai
               tag: "0.19.0-5.29"
-              modelURL: "Qwen/Qwen2.5-3B-Instruct"   # == platform selfHostedModel.chat.model
+              modelURL: "ibm-granite/granite-4.0-micro"   # == platform selfHostedModel.chat.model
               replicaCount: 1
               requestCPU: 2
               requestMemory: "8Gi"
@@ -212,21 +221,16 @@ spec:
               storageClass: "longhorn"               # use local-path if the GPU node is not a Longhorn node
               vllmConfig:
                 dtype: "half"                        # T4 = Turing, no bf16
-                # 64K context is required by the AIOS agent (it rejects models below 64000).
-                # Qwen2.5-3B is native 32768, extended to 65536 with YaRN rope-scaling.
+                # The Codesk agent needs a 64K context (it rejects models below 64000). Granite
+                # 4.0 Micro supports 128K natively, so no rope-scaling is needed.
                 maxModelLen: 65536
+                enablePrefixCaching: true            # reuses Codesk's long instructions
                 gpuMemoryUtilization: 0.9
                 extraArgs:
                   - "--enable-auto-tool-choice"
                   - "--tool-call-parser"
                   - "hermes"
                   - "--enforce-eager"
-                  - "--hf-overrides"
-                  - "{\"rope_scaling\":{\"rope_type\":\"yarn\",\"factor\":2.0,\"original_max_position_embeddings\":32768}}"
-              # vLLM refuses max-model-len above the native window without this.
-              env:
-                - name: VLLM_ALLOW_LONG_MAX_MODEL_LEN
-                  value: "1"
         routerSpec:
           enableRouter: true
           serviceType: ClusterIP

@@ -5,7 +5,7 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 
 | Blueprint | What it deploys |
 |---|---|
-| [`alchemistudio-with-vllm` 0.2.0](blueprints/alchemistudio-with-vllm-0.2.0.yaml) | AlchemiStudio (operator + one platform instance) with in-cluster **vLLM Production Stack** serving Qwen2.5-3B-Instruct as the Copilot model, plus a bundled CPU embedding server for RAG. Fully self-hosted: no NGC, HuggingFace or cloud keys. |
+| [`alchemistudio-with-vllm` 0.2.0](blueprints/alchemistudio-with-vllm-0.2.0.yaml) | AlchemiStudio (operator + one platform instance) with in-cluster **vLLM Production Stack** serving IBM Granite 4.0 Micro as the Copilot and Codesk model, plus a bundled CPU embedding server for RAG. Fully self-hosted: no NGC, HuggingFace or cloud keys. |
 | [`alchemistudio-with-vllm` 0.1.0](blueprints/alchemistudio-with-vllm-0.1.0.yaml) | Deprecated. AlchemiStudio 1.1.x (single umbrella chart) with the older `vllm` chart. |
 
 ## What changed in 0.2.0
@@ -24,6 +24,8 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
   is gone.
 - **vLLM Production Stack** (`vllm-stack` chart from the SUSE Application Collection) replaces
   the older `vllm` chart.
+- **A new model.** IBM Granite 4.0 Micro replaces Qwen2.5-3B: it supports long context natively,
+  which Codesk needs.
 - **Fresh installs only.** Data from 0.1.0 (AlchemiStudio 1.1.x) is not migrated: uninstall
   the 0.1.0 workload first.
 
@@ -52,6 +54,9 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 - **One free GPU** with 16 GB or more (e.g. NVIDIA T4) on a node with runtimeclass `nvidia`,
   usually tainted `nvidia.com/gpu:NoSchedule`. vLLM tolerates that taint; the platform pods do
   not, so they stay off the GPU node. vLLM claims a whole GPU.
+  A 16 GB T4 is enough to try it with one or two people. On a T4, the first Codesk message can
+  take several minutes, and other chats wait meanwhile; later messages usually answer in seconds.
+  For more users, use a newer GPU with 24 GB or more, or add another model provider.
 - **A way to reach the gateway:** a LoadBalancer provider (cloud, MetalLB, ...) for the
   `alchemi-edge-public` Service, or the cluster ingress in front of the gateway (see
   [Reaching the app without a LoadBalancer](#reaching-the-app-without-a-loadbalancer)).
@@ -119,8 +124,9 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
    installs nothing (`global.skipIfInstalled: true`) and the platform reuses the existing one.
    This blueprint is built for operator 1.4.0.
 
-7. **Watch the platform come up.** The first install takes several minutes: images and model
-   weights download, then the operator creates the databases, backs them up and migrates them.
+7. **Watch the platform come up.** The first install takes 15 to 30 minutes: very large images
+   (vLLM alone is about 10 GB) and model weights (about 6 GB) download, then the operator
+   creates the databases, backs them up and migrates them.
 
    ```bash
    kubectl -n "$NS" get platform alchemistudio -o jsonpath='{.status.phase}{"\n"}'
