@@ -103,7 +103,7 @@ spec:
     # installs charts above 1 MiB from git repositories (SUSE/aif#348).
     - chartName: alchemistudio-operator
       chartRepo: rancher-partner-charts
-      chartVersion: "1.4.0"
+      chartVersion: "1.4.1"
       targetNamespace: alchemistudio-operator
       values:
         # Install nothing when an operator from another release already exists on the

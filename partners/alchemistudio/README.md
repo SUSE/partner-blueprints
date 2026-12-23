@@ -12,7 +12,7 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 
 - **Two charts instead of one.** `alchemistudio-operator` is installed **once per cluster**
   (it holds the activation step). `alchemistudio-platform` 2.4.0 is installed **once per
-  namespace**. The operator chart is version 1.4.0. The operator deploys the AlchemiStudio app tier, creates the databases, runs
+  namespace**. The operator chart is version 1.4.1. The operator deploys the AlchemiStudio app tier, creates the databases, runs
   the schema migrations (with a backup dump first), and schedules the backup and home-disk jobs.
 - **nginx edge gateway.** The operator runs the AlchemiStudio nginx edge. You bring your own
   wildcard certificate.
@@ -173,7 +173,7 @@ Off by default: guardrails, ClamAV scanning, Comply, and the offboarding review.
 - The operator's configuration API answers 503 on this channel (one operator serves many
   platforms), so editing the platform configuration from the Zenith UI is not available yet.
 - Operator observability is off.
-- Operator chart 1.4.0 and platform chart 2.4.0 were installed and tested on RKE2 1.37 with
+- Operator 1.4.0 and platform chart 2.4.0 were installed and tested on RKE2 1.37 with
   Longhorn and a LoadBalancer. Kata, split namespaces and external data services were not part
   of that test.
 
