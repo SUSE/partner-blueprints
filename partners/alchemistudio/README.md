@@ -129,12 +129,12 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
    the gateway IP.
 
 9. **Check that the install is really up.** "Deployed" in Helm or Rancher only means the objects
-   were created. The Job `<release>-install-check-2-4-0` completes only when every service is up.
+   were created. The install-check Job completes only when every service is up.
    It can take up to 45 minutes to give up, and its log names what is not ready.
 
    ```bash
-   kubectl -n "$NS" get jobs
-   kubectl -n "$NS" logs job/<release>-install-check-2-4-0
+   kubectl -n "$NS" wait --for=condition=complete --timeout=45m job -l app.kubernetes.io/component=install-check
+   kubectl -n "$NS" logs -l app.kubernetes.io/name=alchemi-install-check --tail=-1
    ```
 
 10. **Get the URL and the first login** (the exact commands are also printed in the install notes):
@@ -148,8 +148,9 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 
 1. Sign in as the first admin and change the temporary password.
 2. The vLLM model is already registered. Add other providers and models only if you need them.
-3. Give each further member a Copilot seat and credits. The first admin already has both.
-4. For Copilot code runs: **Access Policies > Sandbox Image > CC Python Box > Verify & save**.
+3. Give each further member a Copilot seat and credits. The first admin already has both, and access to every
+   product that is on.
+4. The Copilot sandbox image (CC Python Box) is already selected. Change it under **Access Policies > Sandbox Image**.
 
 ## What this blueprint deploys
 
