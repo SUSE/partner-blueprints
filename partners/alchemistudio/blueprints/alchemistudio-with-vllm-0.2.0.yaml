@@ -131,7 +131,7 @@ spec:
     # =========================================================================
     - chartName: alchemistudio-platform
       chartRepo: alchemistudio
-      chartVersion: "2.4.0"
+      chartVersion: "2.4.1"
       # The platform chart needs the operator's CRDs, pull secret and license, and stops
       # without them. AI Factory 2.5.0+ holds this component until the operator is ready.
       dependsOn:

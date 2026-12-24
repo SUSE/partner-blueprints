@@ -11,7 +11,7 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 ## What changed in 0.2.0
 
 - **Two charts instead of one.** `alchemistudio-operator` is installed **once per cluster**
-  (it holds the activation step). `alchemistudio-platform` 2.4.0 is installed **once per
+  (it holds the activation step). `alchemistudio-platform` 2.4.1 is installed **once per
   namespace**. The operator chart is version 1.4.1. The operator deploys the AlchemiStudio app tier, creates the databases, runs
   the schema migrations (with a backup dump first), and schedules the backup and home-disk jobs.
 - **nginx edge gateway.** The operator runs the AlchemiStudio nginx edge. You bring your own
@@ -211,9 +211,14 @@ Off by default: guardrails, ClamAV scanning, Comply, and the offboarding review.
 - The operator's configuration API answers 503 on this channel (one operator serves many
   platforms), so editing the platform configuration from the Zenith UI is not available yet.
 - Operator observability is off.
-- Operator 1.4.0 and platform chart 2.4.0 were installed and tested on RKE2 1.37 with
-  Longhorn and a LoadBalancer, also with split namespaces and with external PostgreSQL, Redis
-  and object storage. Kata was not part of that test.
+- This blueprint was installed from the AI Factory 2.5.0 screen (Rancher 2.16, RKE2 1.37, Longhorn,
+  one NVIDIA T4) and tested with sign-in, Copilot and Codesk. Split namespaces and external
+  PostgreSQL, Redis and object storage were tested with Helm and platform chart 2.4.0, not from
+  the AI Factory screen. Kata was not tested.
+- AI Factory 2.5.0 can install the newest `vllm-stack` chart instead of 0.1.13
+  ([SUSE/aif#438](https://github.com/SUSE/aif/pull/438)). The test above ran on 0.1.14 and worked.
+- On a small GPU the first answers are slow, because the model reads long instructions first. On the
+  T4: 45 seconds in Copilot, 5 to 6 minutes in Codesk. Later answers are much faster.
 
 ## Reaching the app without a LoadBalancer
 
