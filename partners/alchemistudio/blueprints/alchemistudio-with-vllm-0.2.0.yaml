@@ -81,8 +81,10 @@ spec:
 
     PREREQUISITES:
       * SUSE AI Factory 2.5.0 or newer on Rancher-managed RKE2 (2.5.0 added the install
-        order this blueprint needs). The default git-backed rancher-partner-charts
-        repository is used, no extra ClusterRepo is needed.
+        order this blueprint needs).
+      * The AlchemiStudio chart repository, added once in AI Factory under
+        Settings > Repositories > Add Repository: name "alchemistudio", type Helm, URL
+        https://zentiencelabs.github.io/alchemi-public-helm-charts/ai-factory
       * StorageClasses: a ReadWriteOnce class (data tier, vLLM model cache) and a
         ReadWriteMany class (shared AIOS file volume). All default to "longhorn"; change
         global.storageClass, aios.dataPlane.storageClass and the vllm-stack storageClass if
@@ -107,10 +109,10 @@ spec:
     # =========================================================================
     # COMPONENT 1 - alchemistudio-operator (once per cluster)
     # =========================================================================
-    # Pulled from the git-backed rancher-partner-charts repository: AI Factory 2.4.0+
-    # installs charts above 1 MiB from git repositories (SUSE/aif#348).
+    # From the AlchemiStudio Helm repository, added in AI Factory as "alchemistudio":
+    # https://zentiencelabs.github.io/alchemi-public-helm-charts/ai-factory
     - chartName: alchemistudio-operator
-      chartRepo: rancher-partner-charts
+      chartRepo: alchemistudio
       chartVersion: "1.4.1"
       targetNamespace: alchemistudio-operator
       values:
@@ -128,7 +130,7 @@ spec:
     # COMPONENT 2 - alchemistudio-platform (one instance per namespace)
     # =========================================================================
     - chartName: alchemistudio-platform
-      chartRepo: rancher-partner-charts
+      chartRepo: alchemistudio
       chartVersion: "2.4.0"
       # The platform chart needs the operator's CRDs, pull secret and license, and stops
       # without them. AI Factory 2.5.0+ holds this component until the operator is ready.
