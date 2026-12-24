@@ -12,8 +12,9 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 
 - **Two charts instead of one.** `alchemistudio-operator` is installed **once per cluster**
   (it holds the activation step). `alchemistudio-platform` 2.4.1 is installed **once per
-  namespace**. The operator chart is version 1.4.1. The operator deploys the AlchemiStudio app tier, creates the databases, runs
-  the schema migrations (with a backup dump first), and schedules the backup and home-disk jobs.
+  namespace**. The operator chart is version 1.4.1. The operator deploys the AlchemiStudio app
+  tier, creates the databases, runs the schema migrations (with a backup dump first), and
+  schedules the backup and home-disk jobs.
 - **nginx edge gateway.** The operator runs the AlchemiStudio nginx edge. You bring your own
   wildcard certificate.
 - **Activation by email.** Enter your email in the install wizard; the operator chart fetches
@@ -33,6 +34,10 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
 
 - **SUSE AI Factory 2.5.0 or newer** (aif-operator) on a Rancher-managed **RKE2** cluster.
   2.5.0 added the install order (`dependsOn`) this blueprint uses: operator first, then platform.
+- **A SUSE AI subscription**, with Application Collection access configured in AI Factory. The
+  vLLM chart and images come from there.
+- **Capacity.** About 8 CPU and 24 GB memory free, plus room for code sandboxes, and about 110 GB of
+  storage. We tested on three nodes with 8 CPU and 32 GB each, plus the GPU node.
 - **The AlchemiStudio chart repository** in AI Factory, see
   [Add the chart repository](#add-the-chart-repository).
 - **Storage.** A ReadWriteOnce and a ReadWriteMany StorageClass. Everything defaults to
@@ -66,9 +71,9 @@ computer-use sandbox, and RAG) for SUSE AI Factory.
   so a stock RKE2 cluster works. For VM-level isolation prepare a KVM-capable node with the
   Kata runtime, labelled `kata=true` and tainted `kata=true:NoSchedule`, and set
   `kata.enabled: true`.
-- **Egress** to `zentiencelabs.github.io` (charts), `dp.apps.rancher.io`, `ghcr.io`,
-  `huggingface.co` and `alchemiacr.azurecr.io`
-  (mirror these for an air-gapped install).
+- **Egress** to `activate.alchemistudio.ai` (activation), `zentiencelabs.github.io` (charts),
+  `alchemiacr.azurecr.io`, `dp.apps.rancher.io` and `ghcr.io` (images), and `huggingface.co` and
+  `*.hf.co` (models). For an air-gapped install, mirror these and paste an activation file.
 
 ## Add the chart repository
 
@@ -258,7 +263,7 @@ Notes:
 - The gateway sees the Traefik pod IPs as the client address. Set
   `gateway.edge.trustedProxyCIDRs` to the ingress controller's pod range if you want the real
   client address for the rate limits.
-- The same rule was tested with the former gateway, not yet with `alchemi-edge`.
+- We tested this Traefik rule with the gateway of an earlier version, not yet with `alchemi-edge`.
 
 ## Notes for reviewers
 
