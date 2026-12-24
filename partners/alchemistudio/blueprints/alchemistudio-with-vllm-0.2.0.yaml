@@ -206,6 +206,10 @@ spec:
       values:
         servingEngineSpec:
           runtimeClassName: nvidia
+          # One GPU: the chart's default rolling update starts the new pod first, and it stays
+          # Pending until the old one frees the GPU. Recreate stops the old pod first.
+          strategy:
+            type: Recreate
           tolerations:
             - { key: nvidia.com/gpu, operator: Exists, effect: NoSchedule }
           modelSpec:

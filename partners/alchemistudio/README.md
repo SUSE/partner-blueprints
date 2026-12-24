@@ -134,11 +134,17 @@ A blueprint cannot add a repository to AI Factory, so add it once per cluster, n
      activation request. The operator chart stores the returned pull secret and license in the
      `alchemistudio-operator` namespace. No internet access to the activation service? Paste an
      activation file into `activation.activation` instead.
+     Each email gets one trial. For a second install, paste the activation file you were emailed.
    - `admin.email` on the **alchemistudio-platform** component: the first login.
 
 6. **Install** from the AI Factory UI: *Blueprints, AlchemiStudio + vLLM, Install, Fleet Bundle,
    target cluster, namespace, Install.* The platform and vLLM install into the namespace you
    pick (the commands below call it `$NS`); the operator installs into `alchemistudio-operator`.
+
+   **AI Factory 2.5.0: enter your settings in the YAML view, not the Form view.** Values typed only
+   in the form are not sent with the install. Before you click *Install*, check that the Review step
+   lists `alchemistudio-operator` and `alchemistudio-platform` under *Customized*. If they are
+   missing there, go back and enter the settings in the YAML view.
 
    ```bash
    NS=<the namespace you picked>
